@@ -1,5 +1,6 @@
 # Unprivileged Nginx: runs as UID 101 and listens on 8080 (no root needed)
-FROM nginxinc/nginx-unprivileged:stable-alpine
+FROM nginxinc/nginx-unprivileged:alpine
+# (mainline: picks up NGINX security releases before the stable image)
 
 # Apply Alpine security fixes, then drop back to the unprivileged nginx user
 USER 0
