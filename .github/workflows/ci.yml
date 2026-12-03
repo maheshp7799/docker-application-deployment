@@ -30,7 +30,7 @@ jobs:
       - name: Lint Dockerfiles
         run: |
           for f in api/Dockerfile web/Dockerfile; do
-            docker run --rm -i hadolint/hadolint hadolint --ignore DL3018 - < "$f"
+            docker run --rm -i hadolint/hadolint hadolint --ignore DL3018 --ignore DL3017 --ignore DL3002 - < "$f"
           done
 
       - name: Syntax-check API

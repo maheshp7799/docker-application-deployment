@@ -1,5 +1,10 @@
 # Unprivileged Nginx: runs as UID 101 and listens on 8080 (no root needed)
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:stable-alpine
+
+# Apply Alpine security fixes, then drop back to the unprivileged nginx user
+USER root
+RUN apk upgrade --no-cache
+USER 101
 
 # Rendered with envsubst at container start (only defined env vars are replaced)
 COPY default.conf.template /etc/nginx/templates/default.conf.template
