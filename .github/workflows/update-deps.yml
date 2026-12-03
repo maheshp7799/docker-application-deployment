@@ -1,0 +1,46 @@
+name: Update API dependencies
+
+# Run manually from the Actions tab to pull in patch/minor security fixes
+# within the ranges allowed by api/package.json, then re-run CI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # commit the updated lockfile
+  actions: write    # trigger the CI workflow afterwards
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Update dependencies within semver ranges
+        working-directory: api
+        run: |
+          npm update --save
+          echo "### npm audit (production deps)" >> "$GITHUB_STEP_SUMMARY"
+          npm audit --omit=dev >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
+
+      - name: Commit and push if anything changed
+        run: |
+          if git diff --quiet; then
+            echo "Dependencies already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add api/package.json api/package-lock.json
+          git commit -m "Update API dependencies (npm update)"
+          git push
+
+      - name: Re-run CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --ref "${{ github.ref_name }}" --repo "${{ github.repository }}"
