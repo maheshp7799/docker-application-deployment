@@ -1,0 +1,96 @@
+name: Docker CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write    # push images to GitHub Container Registry
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    env:
+      MONGO_USER: ci_user
+      MONGO_PASSWORD: ci_password
+      WEB_PORT: 8080
+      APP_ENV: ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfiles
+        run: |
+          for f in api/Dockerfile web/Dockerfile; do
+            docker run --rm -i hadolint/hadolint hadolint --ignore DL3018 - < "$f"
+          done
+
+      - name: Syntax-check API
+        run: |
+          node --check api/server.js
+          node --check api/models/Todo.js
+
+      - name: Validate Compose file
+        run: docker compose config -q
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start stack
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=100
+
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v
+
+      - name: Scan API image (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docker-app-api:latest
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Scan web image (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docker-app-web:latest
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          for svc in api web; do
+            for tag in latest "${GITHUB_SHA::7}"; do
+              docker tag "docker-app-$svc:latest" "ghcr.io/$OWNER/docker-app-$svc:$tag"
+              docker push "ghcr.io/$OWNER/docker-app-$svc:$tag"
+            done
+          done
