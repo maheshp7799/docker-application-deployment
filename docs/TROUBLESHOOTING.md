@@ -66,24 +66,43 @@ docker compose config                     # the fully resolved Compose file
 - **Root cause:** The job used `runs_on` instead of `runs-on`, so GitHub rejected the workflow file.
 - **Fix:** Rewrote the workflow; it now lints, builds, starts the stack, runs the smoke test and scans the images on every push and pull request.
 
+## 8. First CI runs failed: Dockerfile lint
+
+- **Symptom:** The `Lint Dockerfiles` step failed on the first push.
+- **Diagnosis:** The hadolint output in the Actions log reported `DL3025` (health check `CMD` in shell form) and `DL3066` (non-numeric `USER`).
+- **Fix:** JSON-form `HEALTHCHECK CMD [...]` and numeric users (`USER 1000:1000` for Node, `USER 0` → `USER 101` for Nginx).
+
+## 9. CI failed the image security scan (Trivy)
+
+- **Symptom:** The build and smoke test passed, but `Scan API image (Trivy)` failed with HIGH and CRITICAL findings.
+- **Diagnosis:** The Trivy table in the Actions log showed three separate sources:
+  1. `node-tar` and other packages inside the **npm bundled with the Node base image**, which isn't needed at runtime;
+  2. outdated versions pinned in **`package-lock.json`** (`body-parser`, `path-to-regexp`, `proxy-addr`, `ip-address`, `mongoose`), all with patched releases inside the existing semver ranges;
+  3. the **NGINX binary** in the `stable` image (1.30.6; fixed in 1.30.7).
+- **Fix:**
+  1. Moved to Node 22 (Node 20 is end of life) and deleted npm, npx, corepack and yarn from the runtime stage; ran `apk upgrade` in both images.
+  2. Added the **Update API dependencies** workflow (`npm update --save` on a GitHub runner, then commit and re-run CI), plus **Dependabot** for npm, Docker base images and Actions.
+  3. Switched to the mainline `nginx-unprivileged:alpine` image.
+- **Result:** All stages pass (lint, build, smoke test, both scans) and the images are pushed to GHCR.
+
 ---
 
 # Part B: pitfalls the setup avoids
 
-## 8. Nginx container refused to start as non-root: `bind() to 0.0.0.0:80 failed (13: Permission denied)`
+## 10. Nginx container refused to start as non-root: `bind() to 0.0.0.0:80 failed (13: Permission denied)`
 
 - **Symptom:** The stock `nginx` image exits immediately when forced to run as a non-root user.
 - **Diagnosis:** `docker compose logs web`.
 - **Root cause:** Ports below 1024 need root, and the stock `nginx` image also writes to root-owned cache directories.
 - **Fix:** Switched to `nginxinc/nginx-unprivileged`, which runs as UID 101 and listens on `8080`. The host still maps whatever port you choose via `WEB_PORT`.
 
-## 9. Nginx failed with `host not found in upstream "api:3000"`
+## 11. Nginx failed with `host not found in upstream "api:3000"`
 
 - **Symptom:** The web container exits on startup if the API container is not running yet.
 - **Root cause:** Nginx resolves `upstream` hostnames once, at startup; Docker's DNS only knows `api` while that container exists.
 - **Fix:** `web` now waits for `api` to be **healthy** (`condition: service_healthy`), and the API image has its own `HEALTHCHECK` hitting `/health`.
 
-## 10. Authentication failed after adding a MongoDB password
+## 12. Authentication failed after adding a MongoDB password
 
 - **Symptom:** `MongoServerError: Authentication failed` after enabling `MONGO_INITDB_ROOT_*` on an existing setup.
 - **Root causes (two):**
@@ -92,7 +111,7 @@ docker compose config                     # the fully resolved Compose file
 - **Fix:** Added `authSource=admin` to `MONGO_URL`. For an existing volume, recreate it: `docker compose down -v` (deletes data) and start again.
 - **Also:** if the password contains `@ : / ? #`, URL-encode it in the connection string.
 
-## 11. Database exposed to the host or other containers
+## 13. Database exposed to the host or other containers
 
 - **Risk:** Publishing `27017` (or putting every service on one network) lets anything reach MongoDB.
 - **How it's avoided:** No published port; `mongo` is on an `internal` network (`backend`) that only the API joins. Check with `docker compose exec web wget -qO- mongo:27017`, which should fail.
