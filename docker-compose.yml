@@ -1,0 +1,58 @@
+name: docker-app
+
+services:
+  web:
+    build: ./web
+    image: ${IMAGE_PREFIX:-docker-app}-web:${IMAGE_TAG:-latest}
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      API_UPSTREAM: api:3000
+      APP_ENV: ${APP_ENV:-local}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [frontend]
+
+  api:
+    build: ./api
+    image: ${IMAGE_PREFIX:-docker-app}-api:${IMAGE_TAG:-latest}
+    environment:
+      PORT: 3000
+      MONGO_URL: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB:-todos}?authSource=admin
+    depends_on:
+      mongo:
+        condition: service_healthy
+    init: true            # PID 1 that forwards signals and reaps zombies
+    restart: unless-stopped
+    networks: [frontend, backend]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  mongo:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks: [backend]   # not reachable from the web container or the host
+
+networks:
+  frontend:
+  backend:
+    internal: true
+
+volumes:
+  mongo-data:
