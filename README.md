@@ -124,3 +124,7 @@ docker compose up -d --build api                    # rebuild one service
 ## Troubleshooting
 
 See **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** for the issues hit while containerizing this app, including start-order crashes, broken routes, non-root Nginx, PID 1 signal handling and MongoDB authentication, plus a step-by-step debugging checklist.
+
+## Acknowledgements
+
+The todo API started from [Ummehani18/multi-container-application](https://github.com/Ummehani18/multi-container-application) and was reworked for this project.
