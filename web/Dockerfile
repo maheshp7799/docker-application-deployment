@@ -2,7 +2,7 @@
 FROM nginxinc/nginx-unprivileged:stable-alpine
 
 # Apply Alpine security fixes, then drop back to the unprivileged nginx user
-USER root
+USER 0
 RUN apk upgrade --no-cache
 USER 101
 
